@@ -1,0 +1,6 @@
+{
+  "name": "Analog Desktop Clock",
+  "description": "A resizable, draggable analog clock utility for your desktop background.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
