@@ -168,46 +168,77 @@ export function JourneyFace({ time }: { time: Date }) {
 }
 
 export function RacingFace({ time }: { time: Date }) {
-  const { hourDegrees, minuteDegrees, secondDegrees, dayName, dateNum } = getClockAngles(time);
+  const { hourDegrees, minuteDegrees, dateNum, dayName } = getClockAngles(time);
   
+  const [accumulated, setAccumulated] = React.useState(0);
+  const [startedAt, setStartedAt] = React.useState<number | null>(null);
+
+  // Calculate stopwatch elapsed MS
+  const currentElapsed = accumulated + (startedAt ? Date.now() - startedAt : 0);
+  
+  // To keep 60fps running smoothly we use a little trick, but in a React component it updates on standard tick.
+  // Actually the time prop updates ~every 16ms! So we just use that tick.
+  
+  const handleStartStop = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    if (startedAt) {
+      setAccumulated(accumulated + (Date.now() - startedAt));
+      setStartedAt(null);
+    } else {
+      setStartedAt(Date.now());
+    }
+  };
+
+  const handleReset = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    setAccumulated(0);
+    setStartedAt(null);
+  };
+
   const ms = time.getMilliseconds();
   const seconds = time.getSeconds();
-  const minutes = time.getMinutes();
-  const hours = time.getHours();
-  const dayOfWeek = time.getDay(); // 0 is Sunday
-  const month = time.getMonth(); // 0 is Jan
-
   const exactSeconds = seconds + ms / 1000;
-  
-  // Left: 24 Hour Dial (0-24)
-  const hour24Degrees = ((hours + minutes / 60) / 24) * 360;
-  
-  // Right: Month Dial (0-12)
-  const monthDegrees = ((month + (dateNum / 31)) / 12) * 360;
-  
-  // Bottom: Fast Seconds (1 revolution every 2 seconds, looks like "working")
-  const fastSecondsDeg = ((exactSeconds % 2) / 2) * 360;
 
-  const DaytonaSubDial = ({ left, right, top, bottom, transform, ticks, labels, handDeg }: any) => (
+  const chronoSeconds = currentElapsed / 1000;
+  const chronoMinutes = chronoSeconds / 60;
+  const chronoHours = chronoMinutes / 60;
+
+  // Bottom: Running Seconds (Real-time). Rotates 360 deg every 60 seconds.
+  const runningSecondsDeg = (exactSeconds / 60) * 360;
+  
+  // Center Red Hand: Chronograph Seconds
+  const chronoMainSecDeg = (chronoSeconds % 60) * 6;
+  
+  // Left: Chronograph Minutes (30 minutes)
+  const chronoSubLeftMinDeg = ((chronoMinutes % 30) / 30) * 360;
+  
+  // Right: Chronograph Hours (12 hours)
+  const chronoSubRightHourDeg = ((chronoHours % 12) / 12) * 360;
+
+  const DaytonaSubDial = ({ left, right, top, bottom, transform, ticks, labels, handDeg, title }: any) => (
     <div className="absolute w-[80px] h-[80px] rounded-full flex items-center justify-center pointer-events-none" style={{ left, right, top, bottom, transform }}>
       <div className="absolute inset-0 rounded-full border-[3.5px] border-slate-300/90 bg-zinc-900 shadow-[inset_0_2px_8px_rgba(0,0,0,0.8),0_1px_3px_rgba(0,0,0,0.5)]" />
+      
+      <div className="absolute top-[22%] text-[9px] font-bold text-red-500 uppercase tracking-widest z-10 drop-shadow-sm">{title}</div>
+      
        {[...Array(ticks)].map((_, i) => (
           <div key={`subtick-${i}`} className="absolute inset-0 flex justify-center z-0" style={{ transform: `rotate(${i * (360 / ticks)}deg)` }}>
-            <div className={`mt-[3px] ${i % (ticks/labels.length) === 0 ? 'w-[1.5px] h-2 bg-slate-200' : 'w-[1px] h-1.5 bg-slate-500'}`} />
+            <div className={`mt-[3px] ${i % Math.max(1, Math.floor(ticks/labels.length)) === 0 ? 'w-[1.5px] h-2 bg-slate-200' : 'w-[1px] h-1.5 bg-slate-500'}`} />
           </div>
         ))}
       {labels.map((lbl: any, i: number) => {
+          if (!lbl) return null;
           const rotation = i * (360 / labels.length);
           return (
             <div key={`sublbl-${i}`} className="absolute inset-0 flex justify-center z-0" style={{ transform: `rotate(${rotation}deg)` }}>
-              <div className="mt-[11px] flex items-center justify-center" style={{ transform: `rotate(-${rotation}deg)` }}>
+              <div className="mt-[12px] flex items-center justify-center" style={{ transform: `rotate(-${rotation}deg)` }}>
                 <span className="text-[8.5px] font-mono font-bold text-slate-100 tracking-tighter" style={{ lineHeight: 1 }}>{lbl}</span>
               </div>
             </div>
           )
       })}
       <div className="absolute inset-0 z-10 drop-shadow-[0_2px_3px_rgba(0,0,0,0.7)]" style={{ transform: `rotate(${handDeg}deg)` }}>
-          <div className="absolute bg-white rounded-full" style={{ left: 'calc(50% - 0.75px)', bottom: '50%', width: '1.5px', height: '42%' }} />
+          <div className="absolute bg-red-500 rounded-full" style={{ left: 'calc(50% - 0.75px)', bottom: '50%', width: '1.5px', height: '42%' }} />
           <div className="absolute bg-white rounded-full" style={{ left: 'calc(50% - 0.75px)', top: '50%', width: '1.5px', height: '14%' }} />
       </div>
       <div className="absolute z-20 w-[4px] h-[4px] border border-zinc-900 rounded-full bg-slate-200 shadow-sm" />
@@ -219,18 +250,24 @@ export function RacingFace({ time }: { time: Date }) {
       
       {/* Decorative Pushers and Crown */}
       <div className="absolute inset-0 z-[-1] pointer-events-none" style={{ transform: 'rotate(-30deg)' }}>
-        <div className="absolute right-[-24px] top-[calc(50%-12px)] w-[26px] h-[24px] bg-gradient-to-r from-zinc-400 to-zinc-300 border-[3px] border-zinc-800 rounded-r-md pointer-events-none shadow-lg" />
+        <div 
+          className="absolute right-[-24px] top-[calc(50%-12px)] w-[26px] h-[24px] bg-gradient-to-r from-zinc-400 to-zinc-300 border-[3px] border-zinc-800 rounded-r-md cursor-pointer pointer-events-auto hover:brightness-110 active:translate-x-[-2px] transition-all shadow-lg"
+          onPointerDown={handleStartStop}
+        />
       </div>
       <div className="absolute inset-0 z-[-1] pointer-events-none">
-        <div className="absolute right-[-26px] top-[calc(50%-16px)] w-[28px] h-[32px] bg-gradient-to-r from-zinc-300 to-zinc-200 border-[3px] border-zinc-900 rounded-r-md pointer-events-none" />
+        <div className="absolute right-[-26px] top-[calc(50%-16px)] w-[28px] h-[32px] bg-gradient-to-r from-zinc-300 to-zinc-200 border-[3px] border-zinc-900 rounded-r-md shadow-lg" />
       </div>
       <div className="absolute inset-0 z-[-1] pointer-events-none" style={{ transform: 'rotate(30deg)' }}>
-        <div className="absolute right-[-24px] top-[calc(50%-12px)] w-[26px] h-[24px] bg-gradient-to-r from-zinc-400 to-zinc-300 border-[3px] border-zinc-800 rounded-r-md pointer-events-none shadow-lg" />
+        <div 
+          className="absolute right-[-24px] top-[calc(50%-12px)] w-[26px] h-[24px] bg-gradient-to-r from-zinc-400 to-zinc-300 border-[3px] border-zinc-800 rounded-r-md cursor-pointer pointer-events-auto hover:brightness-110 active:translate-x-[-2px] transition-all shadow-lg"
+          onPointerDown={handleReset}
+        />
       </div>
 
-      <div className="absolute top-[20%] w-full flex flex-col items-center justify-center opacity-90 z-0 pointer-events-none">
+      <div className="absolute top-[18%] w-full flex flex-col items-center justify-center opacity-90 z-0 pointer-events-none">
         <span className="text-white text-[10px] font-bold tracking-[0.2em] uppercase font-sans mb-0.5 drop-shadow-sm">Chronograph</span>
-        <span className="text-slate-400 text-[6.5px] tracking-[0.1em] uppercase font-sans">Automatic</span>
+        <span className="text-red-500 text-[6px] tracking-[0.2em] uppercase font-bold font-sans">Stopwatch Mode</span>
       </div>
 
       {/* Date Window */}
@@ -239,34 +276,37 @@ export function RacingFace({ time }: { time: Date }) {
         <span className="text-white font-bold text-[10px]">{dateNum.toString().padStart(2, '0')}</span>
       </div>
 
-      {/* 24 Hour subdial */}
-      <DaytonaSubDial left="11%" top="50%" transform="translateY(-50%)" ticks={24} labels={['24', '6', '12', '18']} handDeg={hour24Degrees} />
+      {/* Left: Chronograph Minutes (30) */}
+      <DaytonaSubDial left="11%" top="50%" transform="translateY(-50%)" ticks={30} labels={['30', '10', '20']} handDeg={chronoSubLeftMinDeg} title="MIN" />
       
-      {/* Fast Seconds subdial (visual activity) */}
-      <DaytonaSubDial bottom="18%" left="50%" transform="translateX(-50%)" ticks={60} labels={['60', '20', '40']} handDeg={fastSecondsDeg} />
+      {/* Bottom: Running Seconds */}
+      <DaytonaSubDial bottom="18%" left="50%" transform="translateX(-50%)" ticks={60} labels={['60', '20', '40']} handDeg={runningSecondsDeg} title="SEC" />
       
-      {/* Month subdial */}
-      <DaytonaSubDial right="11%" top="50%" transform="translateY(-50%)" ticks={12} labels={['12', '3', '6', '9']} handDeg={monthDegrees} />
+      {/* Right: Chronograph Hours (12) */}
+      <DaytonaSubDial right="11%" top="50%" transform="translateY(-50%)" ticks={12} labels={['12', '3', '6', '9']} handDeg={chronoSubRightHourDeg} title="HOUR" />
       
       {[...Array(60)].map((_, i) => (
         <div key={`tick-${i}`} className="absolute inset-0 flex justify-center pointer-events-none" style={{ transform: `rotate(${i * 6}deg)` }}>
-          <div className={`mt-[2px] ${i % 5 === 0 ? 'w-[5px] h-6 bg-white border border-slate-400 rounded-sm shadow-sm' : 'w-0.5 h-2 bg-slate-300'} drop-shadow-sm`} />
+           <div className={`mt-[2px] ${i % 5 === 0 ? 'w-[5px] h-6 bg-white border border-slate-400 rounded-sm shadow-sm' : 'w-0.5 h-2 bg-slate-300'} drop-shadow-sm`} />
         </div>
       ))}
       
+      {/* Hour Hand */}
       <div className="absolute inset-0 z-10 drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)] pointer-events-none" style={{ transform: `rotate(${hourDegrees}deg)` }}>
         <div className="absolute bg-slate-300 rounded-full" style={{ left: 'calc(50% - 3px)', bottom: '50%', width: '6px', height: '28%' }}>
           <div className="absolute inset-y-1 inset-x-0.5 bg-black rounded-full" />
         </div>
       </div>
       
+      {/* Minute Hand */}
       <div className="absolute inset-0 z-20 drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)] pointer-events-none" style={{ transform: `rotate(${minuteDegrees}deg)` }}>
          <div className="absolute bg-slate-300 rounded-full" style={{ left: 'calc(50% - 2px)', bottom: '50%', width: '4px', height: '44%' }}>
           <div className="absolute inset-y-2 inset-x-0.5 bg-black rounded-full" />
         </div>
       </div>
       
-      <div className="absolute inset-0 z-30 drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)] pointer-events-none" style={{ transform: `rotate(${secondDegrees}deg)` }}>
+      {/* Big Chronograph Second Hand (Red) */}
+      <div className="absolute inset-0 z-30 drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)] pointer-events-none transition-transform duration-75" style={{ transform: `rotate(${chronoMainSecDeg}deg)` }}>
         <div className="absolute bg-red-600 rounded-full" style={{ left: 'calc(50% - 1.5px)', bottom: '30%', width: '3px', height: '65%' }} />
         <div className="absolute w-[10px] h-[10px] border-[2px] border-red-600 rounded-full bg-zinc-900" style={{ left: 'calc(50% - 5px)', bottom: '25%' }} />
       </div>
